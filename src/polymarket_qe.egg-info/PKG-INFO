@@ -1,0 +1,9 @@
+Metadata-Version: 2.4
+Name: polymarket_qe
+Version: 0.1.0
+Summary: Polymarket Data Feeder and ETL
+Requires-Python: >=3.9
+Requires-Dist: py-clob-client
+Requires-Dist: requests
+Requires-Dist: websockets
+Requires-Dist: httpx

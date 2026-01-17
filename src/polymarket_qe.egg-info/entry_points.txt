@@ -1,0 +1,2 @@
+[console_scripts]
+polymarket-etl = scripts.run_etl:main

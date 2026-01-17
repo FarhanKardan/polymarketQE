@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "polymarket_qe"
+version = "0.1.0"
+description = "Polymarket Data Feeder and ETL"
+requires-python = ">=3.9"
+dependencies = [
+    "py-clob-client",
+    "requests",
+    "websockets",
+    "httpx"
+]
+
+[project.scripts]
+polymarket-etl = "scripts.run_etl:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.env
+
+# Data
+*.csv
+market_data.csv
+
+# Project
+config.json
+.DS_Store
+.idea/
+.vscode/
+.gemini/
+tests/test_config.json
