@@ -32,20 +32,20 @@ class BTC15MinMarketScanner:
 
     def __init__(
         self,
-        series_slug: str = "btc-up-or-down-15m",
-        limit: int = 300,
+        series_slugs: List[str] = ["btc-up-or-down-15m", "btc-up-or-down-5m", "btc-up-or-down-hourly"],
+        limit: int = 500,
         timeout: float = 10.0,
     ):
-        self.series_slug = series_slug
+        self.series_slugs = series_slugs
         self.limit = limit
         self.timeout = timeout
 
     def find_active_market(self) -> Optional[Market]:
-        """Returns the next resolving BTC 15-minute market."""
+        # For active/upcoming markets, we want the one resolving SOONEST
         return self.find_last_market(closed=False, next_resolving=True)
 
     def find_last_market(self, closed: bool = False, next_resolving: bool = False) -> Optional[Market]:
-        """Returns a BTC 15-minute market based on criteria."""
+        """Returns a BTC 'Up or Down' market based on criteria."""
         now = datetime.now(timezone.utc)
         
         resp = requests.get(
@@ -53,8 +53,8 @@ class BTC15MinMarketScanner:
             params={
                 "closed": "true" if closed else "false",
                 "archived": "false",
-                "order": "startDate",
-                "ascending": "false",
+                "order": "endDate" if not closed else "startDate",
+                "ascending": "true" if not closed else "false",
                 "limit": self.limit,
             },
             timeout=self.timeout,
@@ -64,38 +64,75 @@ class BTC15MinMarketScanner:
         candidates = []
 
         for event in resp.json():
-            if "Bitcoin Up or Down" not in event.get("title", ""):
+            title = event.get("title", "")
+            # Flexible matching for Bitcoin Up or Down
+            if "Bitcoin" not in title or "Up or Down" not in title:
                 continue
 
-            for series in event.get("series", []):
-                if series.get("slug") != self.series_slug:
+            # Check for series match
+            event_series_slugs = [s.get("slug") for s in event.get("series", [])]
+            matched_series = [s for s in event_series_slugs if s in self.series_slugs]
+            
+            if not matched_series:
+                continue
+
+            # Pick the highest priority slug this event matches
+            best_slug = sorted(matched_series, key=lambda s: self.series_slugs.index(s))[0]
+
+            for m in event.get("markets", []):
+                if closed != m.get("closed", False):
                     continue
 
-                for m in event.get("markets", []):
-                    if closed != m.get("closed", False):
-                        continue
+                end_raw = m.get("endDate")
+                if not end_raw:
+                    continue
 
-                    end_raw = m.get("endDate")
-                    if not end_raw:
-                        continue
+                end_dt = self._parse_time(end_raw)
 
-                    end_dt = self._parse_time(end_raw)
-
-                    if next_resolving:
-                        if end_dt > now:
-                            candidates.append((end_dt, m, event.get("title")))
-                    else:
-                        candidates.append((end_dt, m, event.get("title")))
+                if next_resolving:
+                    if end_dt > now:
+                        candidates.append((end_dt, m, title, best_slug))
+                else:
+                    candidates.append((end_dt, m, title, best_slug))
 
         if not candidates:
             return None
 
         if next_resolving:
+            # Sort by endDate ASC to get the soonest expiring market
             candidates.sort(key=lambda x: x[0])
+            
+            # CRITICAL: Prioritize any market that is CURRENTLY live (now is within start/end)
+            live_candidates = []
+            for end_dt, m, title, slug in candidates:
+                start_raw = m.get("startTime") or m.get("eventStartTime")
+                start_dt = self._parse_time(start_raw) if start_raw else now
+                if start_dt <= now < end_dt:
+                    live_candidates.append((end_dt, m, title, slug))
+            
+            if live_candidates:
+                # Prioritize series order (15m > 5m > hourly) and then soonest expiry
+                # We sort by (series_index, end_dt)
+                def get_priority(cand):
+                    end_dt, m, title, slug = cand
+                    try:
+                        pref_index = self.series_slugs.index(slug)
+                    except ValueError:
+                        pref_index = 999
+                    return (pref_index, end_dt)
+                
+                final_candidates = sorted(live_candidates, key=get_priority)
+            else:
+                final_candidates = candidates
         else:
+            # Most recent endDate first (for closed=True or current=False)
             candidates.sort(key=lambda x: x[0], reverse=True)
+            final_candidates = candidates
+
+        if not final_candidates:
+            return None
         
-        end_dt, m, event_title = candidates[0]
+        end_dt, m, event_title, _ = final_candidates[0]
         
         start_raw = m.get("startTime") or m.get("eventStartTime")
         start_dt = self._parse_time(start_raw) if start_raw else now
