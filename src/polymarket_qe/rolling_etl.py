@@ -7,7 +7,6 @@ from dateutil import parser
 from typing import Optional
 
 from .feeder import PolymarketFeeder
-from .resolver import resolve_event_slug_to_tokens
 from .utils import setup_logger
 
 class RollingETL:

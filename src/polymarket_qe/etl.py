@@ -16,6 +16,7 @@ class MarketETL:
             market=self.config.get("market_token_id"), # Using Token ID from config
             poll_interval=self.config.get("poll_interval_seconds", 2.0)
         )
+        self.market_name = self.config.get("market_slug", "Unknown Market")
         self.output_file = self.config.get("output_file", "market_data.csv")
         self.columns = self.config.get("csv_columns", ["timestamp", "mid_price", "last_price", "last_trade_side", "best_bid", "best_ask"])
 
