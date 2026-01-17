@@ -1,66 +1,46 @@
 import unittest
-import os
-import json
-import csv
 from unittest.mock import MagicMock, patch
-from polymarket_qe.etl import MarketETL
+from polymarket_qe.pipeline.manager import PipelineManager
+from polymarket_qe.core.scanner import Market, OutcomeToken
+from polymarket_qe.utils.config import Config
+from datetime import datetime, timezone, timedelta
 
-class TestMarketETL(unittest.TestCase):
+class TestPipelineManager(unittest.TestCase):
     def setUp(self):
-        self.config_path = "test_etl_config.json"
-        self.output_file = "test_market_data.csv"
-        self.config = {
-            "api_url": "https://fake.url",
-            "market_token_id": "123",
-            "poll_interval_seconds": 0.1,
-            "output_file": self.output_file,
-            "csv_columns": ["timestamp", "mid_price", "last_price"]
-        }
-        with open(self.config_path, 'w') as f:
-            json.dump(self.config, f)
-            
-        # Patch feeder init to avoid network
-        with patch('polymarket_qe.etl.PolymarketFeeder'):
-            self.etl = MarketETL(self.config_path)
-            # Manually set market_name if it's missing (it was added in refactor but might be missing from config)
-            self.etl.market_name = "Test Market"
+        self.config = Config(api_url="https://fake.url")
+        with patch('polymarket_qe.core.feeder.ClobClient'):
+            self.manager = PipelineManager(self.config)
 
-    def tearDown(self):
-        if os.path.exists(self.config_path):
-            os.remove(self.config_path)
-        if os.path.exists(self.output_file):
-            os.remove(self.output_file)
-
-    def test_init_storage(self):
-        self.etl.init_storage()
-        self.assertTrue(os.path.exists(self.output_file))
-        with open(self.output_file, 'r') as f:
-            reader = csv.reader(f)
-            header = next(reader)
-            self.assertEqual(header, self.config['csv_columns'])
-
-    def test_handle_snapshot(self):
-        self.etl.init_storage()
-        snapshot = {
-            "timestamp": 1600000000.0,
-            "tick": {
-                "mid_price": "0.50",
-                "last_price": "0.51",
-                "best_bid": "0.49",
-                "best_ask": "0.52"
-            }
-        }
-        self.etl.handle_snapshot(snapshot)
+    @patch('polymarket_qe.core.scanner.BTC15MinMarketScanner.find_last_market')
+    @patch('polymarket_qe.core.feeder.PolymarketFeeder.subscribe_market_data')
+    @patch('polymarket_qe.pipeline.writer.DataWriter.write_snapshot')
+    @patch('time.sleep', return_value=None)
+    def test_single_market_cycle(self, mock_sleep, mock_write, mock_subscribe, mock_find):
+        """Test manager discovers and processes a single market."""
+        now = datetime.now(timezone.utc)
+        mock_market = Market(
+            market_id="m1",
+            title="Test Market",
+            question="Up?",
+            start_time=now - timedelta(seconds=1),
+            end_time=now + timedelta(seconds=1),
+            tokens=[OutcomeToken("t1", "UP")]
+        )
+        mock_find.return_value = mock_market
         
-        with open(self.output_file, 'r') as f:
-            reader = csv.reader(f)
-            lines = list(reader)
-            # Header + 1 row
-            self.assertEqual(len(lines), 2)
-            # Check mid_price (index 2 based on columns if matched exactly)
-            # Actually MarketETL.handle_snapshot uses fixed row structure
-            # Let's check the code for index mapping.
-            pass
+        # Mock generator yielding one snapshot then stopping the manager
+        def mock_sub(*args):
+            yield {"timestamp": now.timestamp(), "tick": {}, "orderbook": {}}
+            self.manager.running = False
+            
+        mock_subscribe.side_effect = mock_sub
+        
+        self.manager.mode = "current" 
+        self.manager.run()
+        
+        mock_find.assert_called_with(closed=False)
+        mock_subscribe.assert_called_with("t1", self.config.poll_interval_seconds)
+        self.assertTrue(mock_write.called)
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,28 +1,18 @@
 import unittest
-from unittest.mock import MagicMock, patch, PropertyMock
-from polymarket_qe.feeder import PolymarketFeeder
-from polymarket_qe.etl import MarketETL
+from unittest.mock import MagicMock, patch
+from polymarket_qe.core.feeder import PolymarketFeeder
+from polymarket_qe.utils.config import Config
 
 class TestPolymarketFeeder(unittest.TestCase):
     def setUp(self):
-        # Patch the network calls in __init__
-        with patch('polymarket_qe.feeder.ClobClient') as MockClient:
-            self.feeder = PolymarketFeeder("https://fake.url", "123", poll_interval=0.1)
-            self.feeder.logger = MagicMock()
+        self.config = Config(api_url="https://fake.url")
+        with patch('polymarket_qe.core.feeder.ClobClient') as MockClient:
+            self.feeder = PolymarketFeeder("https://fake.url", config=self.config)
 
-    def test_resolve_token_id_numeric(self):
-        """Test numeric string is treated as Token ID directly."""
-        self.feeder.market_input = "12345678901234567890"
-        tid = self.feeder._resolve_market_id()
-        self.assertEqual(tid, "12345678901234567890")
-
-    @patch('polymarket_qe.feeder.PolymarketFeeder.get_order_book')
-    @patch('polymarket_qe.feeder.PolymarketFeeder.get_ticker')
-    def test_stream_data_flow(self, mock_ticker, mock_ob):
-        """Test that stream yields normalized data."""
-        self.feeder.token_id = "123"
-        self.feeder.poll_interval = 0  # No delay for test
-        
+    @patch('polymarket_qe.core.feeder.PolymarketFeeder.get_order_book')
+    @patch('polymarket_qe.core.feeder.PolymarketFeeder.get_ticker')
+    def test_get_snapshot_normalization(self, mock_ticker, mock_ob):
+        """Test that get_snapshot yields normalized data."""
         # 1. Mock Orderbook 
         mock_ob.return_value = {
             "type": "orderbook",
@@ -35,15 +25,23 @@ class TestPolymarketFeeder(unittest.TestCase):
         # 2. Mock Ticker
         mock_ticker.return_value = {"mid": "0.505", "last": "0.50"}
         
-        self.feeder.running = True
-        gen = self.feeder.stream()
+        snapshot = self.feeder.get_snapshot("token123")
         
-        # Consuming the first consolidated snapshot
-        snapshot = next(gen)
         self.assertEqual(snapshot['orderbook']['hash'], 'hash123')
         self.assertEqual(snapshot['tick']['mid_price'], '0.505')
+        self.assertEqual(snapshot['tick']['best_bid'], '0.50')
         self.assertIn('timestamp', snapshot)
+
+    @patch('polymarket_qe.core.feeder.PolymarketFeeder.get_snapshot')
+    def test_subscribe_market_data(self, mock_snap):
+        """Test the subscription generator."""
+        mock_snap.return_value = {"timestamp": 100, "tick": {}, "orderbook": {}}
         
+        gen = self.feeder.subscribe_market_data("token123", interval=0.01)
+        
+        # Take 1 item and stop
+        data = next(gen)
+        self.assertEqual(data["timestamp"], 100)
         self.feeder.running = False
 
 if __name__ == '__main__':

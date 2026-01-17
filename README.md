@@ -1,47 +1,34 @@
 # Polymarket BTC 15m Data Feeder (polymarketQE)
 
-A robust, time-aware data collection pipeline for Polymarket's Bitcoin "Up or Down" 15-minute markets.
+A professional, modular, and time-aware data collection pipeline for Polymarket's Bitcoin "Up or Down" 15-minute markets.
 
 ## Features
-- **Intelligent Discovery**: Automatically finds the "next" tradeable 15m BTC market using the Gamma API (filters by `seriesSlug="btc-up-or-down-15m"` and selects `min(endDate > now)`).
-- **Rolling ETL**: Continuous data collection that automatically rolls over to the next market upon expiry.
-- **Combined Streaming**: High-efficiency generator yielding consolidated snapshots (Orderbook + Ticker/Tick data).
-- **CSV Storage**: High-fidelity logging of orderbook snapshots and tick data (best bid/ask, mid price, last trade).
-- **Authenticated Access**: Supports Polymarket CLOB API credentials for private data/higher rate limits.
-
-## 4. Performance & Stability Improvements
-
-- **Consolidated Streaming**: Optimized the `feeder.stream()` to yield a single combined snapshot (`{timestamp, orderbook, tick}`) per poll cycle. This reduces processing overhead in the ETL pipeline and improves data synchronization between the orderbook and prices.
-- **Robust Mocks**: Simplified the test suite with specialized mocks for the consolidated data structure.
-
-## 5. GitHub Migration
-
-The project has been successfully initialized as a Git repository and pushed to GitHub:
-- **Repository**: `git@github.com:FarhanKardan/polymarketQE.git`
-- **Branch**: `main`
-- **Inclusions**: Full source code, management scripts, and comprehensive unit/integration tests.
-- **Security**: `.gitignore` implemented to prevent accidental leaks of `.env` files or bulky CSV data.
-
-## 🚀 Final Status
-- **Refactoring**: Complete ✅
-- **Testing**: Comprehensive Suite Passing ✅
-- **Documentation**: Professional README & Walkthrough ✅
-- **Deployment**: Pushed to GitHub ✅
-
-The system is now fully production-ready for continuous Polymarket data capture.
+- **Modular Architecture**: Clean separation between core logic, data pipeline, and utilities.
+- **Flexible Discovery**: Automatically finds the "next" tradeable market, or can target recently closed/current markets.
+- **Robust ETL**: Continuous collection with automatic rollover, timezone-aware scheduling, and robust error handling.
+- **Streamlined Feeding**: Consolidated snapshots providing synchronized orderbook and price data.
+- **Specialized Storage**: Separate high-fidelity CSVs for tick data and orderbook summaries.
+- **Environment Aware**: Configurable via JSON or environment variables for API credentials.
 
 ## Project Structure
 ```
 polymarket_QE/
 ├── src/
-│   └── polymarket_qe/       # Core package
-│       ├── scanner.py       # Market discovery logic
-│       ├── feeder.py        # CLOB API interaction & streaming
-│       ├── rolling_etl.py   # Continuous pipeline manager
-│       └── etl.py           # Data storage logic
-├── scripts/                 # Management scripts
-├── tests/                   # Unit & Integration tests
-├── pyproject.toml           # Package configuration
+│   └── polymarket_qe/
+│       ├── core/            # Market discovery & API interaction
+│       │   ├── scanner.py   # Gamma API discovery
+│       │   └── feeder.py    # CLOB API data extraction
+│       ├── pipeline/        # ETL & management
+│       │   ├── manager.py   # Orchestrates rollover & data flow
+│       │   └── writer.py    # Standardized CSV management
+│       ├── utils/           # Shared utilities
+│       │   ├── config.py    # Pydantic-like configuration
+│       │   └── logging.py   # Standardized logging
+│       ├── cli.py           # User interface
+│       └── __init__.py      # Package entry points
+├── scripts/                 # Maintenance scripts
+├── tests/                   # Modular unit & integration tests
+├── pyproject.toml           # Build system config
 └── README.md
 ```
 
@@ -50,18 +37,38 @@ polymarket_QE/
    ```bash
    pip install -e .
    ```
-2. **Configuration**: Create a `.env` file with your Polymarket CLOB credentials (optional for read-only).
-3. **Usage**:
-   ```bash
-   python -m polymarket_qe.cli --config config.json
-   ```
+2. **Configuration**: 
+   - Edit `config.json` for general settings.
+   - Create a `.env` file for CLOB credentials:
+     ```env
+     CLOB_API_KEY=...
+     CLOB_API_SECRET=...
+     CLOB_API_PASSPHRASE=...
+     ```
+
+## Usage
+Run the pipeline in continuous mode:
+```bash
+python -m polymarket_qe.cli --mode rolling
+```
+
+Capture the final state of the most recently closed market:
+```bash
+python -m polymarket_qe.cli --mode last-closed
+```
+
+Capture the current active market and stop upon completion:
+```bash
+python -m polymarket_qe.cli --mode current
+```
 
 ## Testing
-Run the test suite using `unittest`:
+Run the comprehensive test suite:
 ```bash
 export PYTHONPATH=$PYTHONPATH:$(pwd)/src
 python3 tests/test_scanner.py
 python3 tests/test_feeder.py
+python3 tests/test_etl.py
 python3 tests/integration_test.py
 ```
 

@@ -1,7 +1,7 @@
 import logging
 import sys
 
-def setup_logger(name: str = "PolymarketFeeder", level: int = logging.INFO):
+def setup_logger(name: str = "polymarket_qe", level: int = logging.INFO):
     """
     Sets up a logger with a consistent format.
     """

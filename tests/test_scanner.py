@@ -1,13 +1,13 @@
 import unittest
 from unittest.mock import MagicMock, patch
 from datetime import datetime, timezone, timedelta
-from polymarket_qe.scanner import BTC15MinMarketScanner, Market, OutcomeToken
+from polymarket_qe.core.scanner import BTC15MinMarketScanner, Market, OutcomeToken
 
 class TestBTC15MinMarketScanner(unittest.TestCase):
     def setUp(self):
         self.scanner = BTC15MinMarketScanner(limit=10)
 
-    @patch('polymarket_qe.scanner.requests.get')
+    @patch('polymarket_qe.core.scanner.requests.get')
     def test_find_active_market_selection(self, mock_get):
         # Setup mock now
         now = datetime(2026, 1, 17, 10, 0, tzinfo=timezone.utc)
@@ -56,7 +56,7 @@ class TestBTC15MinMarketScanner(unittest.TestCase):
         mock_get.return_value.json.return_value = mock_events
         mock_get.return_value.raise_for_status = MagicMock()
 
-        with patch('polymarket_qe.scanner.datetime') as mock_dt:
+        with patch('polymarket_qe.core.scanner.datetime') as mock_dt:
             mock_dt.now.return_value = now
             mock_dt.fromisoformat = datetime.fromisoformat
             mock_dt.timezone = timezone
@@ -68,7 +68,7 @@ class TestBTC15MinMarketScanner(unittest.TestCase):
             self.assertEqual(len(market.tokens), 2)
             self.assertEqual(market.tokens[0].name, "UP")
 
-    @patch('polymarket_qe.scanner.requests.get')
+    @patch('polymarket_qe.core.scanner.requests.get')
     def test_find_last_market_closed(self, mock_get):
         # Setup mock closed events
         mock_events = [

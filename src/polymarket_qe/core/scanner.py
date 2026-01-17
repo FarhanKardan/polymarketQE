@@ -1,13 +1,5 @@
 """
 Market discovery for Polymarket BTC 15-minute Up/Down markets.
-
-Source of truth: Gamma API (/events endpoint)
-Invariant: min(endDate > now)
-Mental Model: 
-- Gamma API "active"  != tradable future window.
-- Gamma API "closed"  = resolved.
-- ETL invariant       = earliest endDate > now.
-- Discovery ≠ Trading.
 """
 
 import json
@@ -17,10 +9,6 @@ from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 
 GAMMA_API = "https://gamma-api.polymarket.com"
-
-# =========================
-# Data Models
-# =========================
 
 @dataclass(frozen=True)
 class OutcomeToken:
@@ -35,10 +23,6 @@ class Market:
     start_time: datetime
     end_time: datetime
     tokens: List[OutcomeToken]
-
-# =========================
-# Market Scanner
-# =========================
 
 class BTC15MinMarketScanner:
     """
@@ -57,20 +41,11 @@ class BTC15MinMarketScanner:
         self.timeout = timeout
 
     def find_active_market(self) -> Optional[Market]:
-        """
-        Returns the next resolving BTC 15-minute market.
-        Invariant: min(endDate > now)
-        """
+        """Returns the next resolving BTC 15-minute market."""
         return self.find_last_market(closed=False, next_resolving=True)
 
     def find_last_market(self, closed: bool = False, next_resolving: bool = False) -> Optional[Market]:
-        """
-        Returns a BTC 15-minute market based on criteria.
-        
-        Args:
-            closed (bool): If True, looks for markets that are closed/resolved.
-            next_resolving (bool): If True, looks for the market that ends next in the future.
-        """
+        """Returns a BTC 15-minute market based on criteria."""
         now = datetime.now(timezone.utc)
         
         resp = requests.get(
@@ -89,58 +64,41 @@ class BTC15MinMarketScanner:
         candidates = []
 
         for event in resp.json():
-            title = event.get("title", "")
-            if "Bitcoin Up or Down" not in title:
+            if "Bitcoin Up or Down" not in event.get("title", ""):
                 continue
 
-            # Check series slug
             for series in event.get("series", []):
                 if series.get("slug") != self.series_slug:
                     continue
 
                 for m in event.get("markets", []):
-                    # Filter by closed state if requested (sometimes events have mix)
-                    is_closed = m.get("closed", False)
-                    if closed != is_closed:
+                    if closed != m.get("closed", False):
                         continue
 
                     end_raw = m.get("endDate")
                     if not end_raw:
                         continue
 
-                    end_dt = datetime.fromisoformat(end_raw.replace("Z", "+00:00"))
+                    end_dt = self._parse_time(end_raw)
 
                     if next_resolving:
                         if end_dt > now:
-                            candidates.append((end_dt, m, title))
+                            candidates.append((end_dt, m, event.get("title")))
                     else:
-                        # Just collect them all for sorting
-                        candidates.append((end_dt, m, title))
+                        candidates.append((end_dt, m, event.get("title")))
 
         if not candidates:
             return None
 
-        # Sort logic:
-        # If next_resolving: earliest endDate first
-        # If closed: latest endDate first
-        # If current (not closed, not next_resolving): latest endDate that is >= now? 
-        # Actually "last" usually means most recent.
         if next_resolving:
             candidates.sort(key=lambda x: x[0])
         else:
-            # Most recent endDate first
             candidates.sort(key=lambda x: x[0], reverse=True)
-            
-        # For 'current' mode (closed=False, next_resolving=False), 
-        # we might want the one where now is between start and end.
-        if not closed and not next_resolving:
-             # Find the most recent one that has started OR is about to start
-             pass # Already sorted by endDate desc
         
         end_dt, m, event_title = candidates[0]
         
         start_raw = m.get("startTime") or m.get("eventStartTime")
-        start_dt = datetime.fromisoformat(start_raw.replace("Z", "+00:00")) if start_raw else now
+        start_dt = self._parse_time(start_raw) if start_raw else now
 
         return Market(
             market_id=m["id"],
@@ -153,10 +111,6 @@ class BTC15MinMarketScanner:
 
     @staticmethod
     def _extract_clob_tokens(market: dict) -> List[OutcomeToken]:
-        """
-        Extracts token IDs and pairs them with UP/DOWN.
-        Poly's binary series always have [UP, DOWN] order in clobTokenIds.
-        """
         token_ids = market.get("clobTokenIds", [])
         if isinstance(token_ids, str):
             token_ids = json.loads(token_ids)
@@ -169,6 +123,4 @@ class BTC15MinMarketScanner:
 
     @staticmethod
     def _parse_time(ts: str) -> datetime:
-        """Helper to parse ISO strings (with Z) to UTC datetime."""
         return datetime.fromisoformat(ts.replace("Z", "+00:00"))
-
