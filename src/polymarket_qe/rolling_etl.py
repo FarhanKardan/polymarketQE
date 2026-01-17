@@ -10,7 +10,7 @@ from .feeder import PolymarketFeeder
 from .utils import setup_logger
 
 class RollingETL:
-    def __init__(self, config_file: str = "config.json"):
+    def __init__(self, config_file: str = "config.json", mode: str = "rolling"):
         with open(config_file, 'r') as f:
             self.config = json.load(f)
             
@@ -20,6 +20,7 @@ class RollingETL:
         self.current_event = None
         self.feeder: Optional[PolymarketFeeder] = None
         self.running = True
+        self.mode = mode # 'rolling', 'last-closed', 'current'
 
     def _get_filenames(self, market):
         """Generates filenames based on market schedule."""
@@ -40,12 +41,17 @@ class RollingETL:
         
         while self.running:
             try:
-                # 1. Discover active market
-                self.logger.info("Scanning for active BTC 15m market...")
-                market = self.scanner.find_active_market()
+                # 1. Discover active/last market
+                self.logger.info(f"Scanning for market in mode: {self.mode}...")
+                if self.mode == "last-closed":
+                    market = self.scanner.find_last_market(closed=True)
+                elif self.mode == "current":
+                    market = self.scanner.find_last_market(closed=False)
+                else: # Default: rolling
+                    market = self.scanner.find_active_market()
                 
                 if not market:
-                    self.logger.warning("No active market found. Retrying in 30s...")
+                    self.logger.warning(f"No market found in mode {self.mode}. Retrying in 30s...")
                     time.sleep(30)
                     continue
                 
@@ -102,11 +108,11 @@ class RollingETL:
                         tick_writer.writerow([
                             dt_str,
                             market.question,
-                            tick.get('mid_price'),
-                            tick.get('last_price'),
+                            token_id,
                             tick.get('best_bid'),
                             tick.get('best_ask'),
-                            tick.get('last_trade_side')
+                            tick.get('mid_price'),
+                            tick.get('last_price')
                         ])
                         f_tick.flush()
 
@@ -129,6 +135,12 @@ class RollingETL:
                 
                 self.feeder.running = False
                 self.logger.info("Rollover sequence initiated...")
+                
+                if self.mode != "rolling":
+                    self.logger.info(f"One-time capture completed for mode: {self.mode}. Exiting.")
+                    self.running = False
+                    break
+                    
                 time.sleep(1) # Brief pause before next scan
                 
             except Exception as e:
@@ -140,9 +152,9 @@ class RollingETL:
         if not os.path.exists(tick_file):
             with open(tick_file, 'w', newline='') as f:
                 writer = csv.writer(f)
-                writer.writerow(["timestamp", "market_slug", "token_id", "best_bid", "best_ask", "mid_price", "last_price"])
+                writer.writerow(["timestamp", "market_question", "token_id", "best_bid", "best_ask", "mid_price", "last_price"])
                 
         if not os.path.exists(ob_file):
             with open(ob_file, 'w', newline='') as f:
                 writer = csv.writer(f)
-                writer.writerow(["timestamp", "market_slug", "token_id", "side", "price", "size", "level"])
+                writer.writerow(["timestamp", "market_question", "token_id", "top_bids", "top_asks", "ob_hash"])

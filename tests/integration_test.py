@@ -27,18 +27,18 @@ class TestIntegrationETL(unittest.TestCase):
             if f.startswith("btc_updown_test"):
                 os.remove(f)
 
-    @patch('src.polymarket_qe.scanner.BTC15MinMarketScanner.find_active_market')
-    @patch('src.polymarket_qe.feeder.PolymarketFeeder.stream')
+    @patch('polymarket_qe.scanner.BTC15MinMarketScanner.find_active_market')
+    @patch('polymarket_qe.feeder.PolymarketFeeder.stream')
     def test_full_cycle(self, mock_stream, mock_find):
         # 1. Mock Market Discovery
         now = datetime.now(timezone.utc)
         mock_market = Market(
-            market_id="test_mid",
+            market_id="123456789",
             title="Test Event",
             question="Is BTC up?",
             start_time=now - timedelta(seconds=1),
-            end_time=now + timedelta(seconds=2),
-            tokens=[OutcomeToken("tid", "UP")]
+            end_time=now + timedelta(seconds=10),
+            tokens=[OutcomeToken("987654321", "UP")]
         )
         mock_find.return_value = mock_market
         

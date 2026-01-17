@@ -9,16 +9,17 @@ from .rolling_etl import RollingETL
 def main():
     parser = argparse.ArgumentParser(description="Polymarket BTC 15m Rolling ETL Feeder")
     parser.add_argument(
-        "--config", 
-        type=str, 
-        default="config.json", 
-        help="Path to config.json file (default: config.json)"
+        "--mode",
+        type=str,
+        default="rolling",
+        choices=["rolling", "last-closed", "current"],
+        help="Capture mode: 'rolling' (continuous), 'last-closed' (most recent resolved), 'current' (most recent started)"
     )
     
     args = parser.parse_args()
     
     try:
-        etl = RollingETL(config_file=args.config)
+        etl = RollingETL(config_file=args.config, mode=args.mode)
         etl.run()
     except KeyboardInterrupt:
         print("\nStopping ETL pipeline...")

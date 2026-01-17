@@ -185,8 +185,14 @@ class PolymarketFeeder:
                 
                 # Normalize prices for best bid/ask
                 # Notes: OrderSummary might have 'price' as string or be an object
-                bid_price = best_bid.price if best_bid and hasattr(best_bid, 'price') else best_bid
-                ask_price = best_ask.price if best_ask and hasattr(best_ask, 'price') else best_ask
+                def get_price(o):
+                    if not o: return None
+                    if hasattr(o, 'price'): return o.price
+                    if isinstance(o, dict): return o.get('price')
+                    return o
+
+                bid_price = get_price(best_bid)
+                ask_price = get_price(best_ask)
                 
                 mid = ticker.get('mid')
                 last = ticker.get('last')
@@ -213,7 +219,7 @@ class PolymarketFeeder:
                         "last_trade_side": last_side, 
                         "best_bid": bid_price,
                         "best_ask": ask_price,
-                        "spread": float(ask_price) - float(bid_price) if bid_price and ask_price else None
+                        "spread": (float(ask_price) - float(bid_price)) if (bid_price is not None and ask_price is not None) else None
                     }
                 }
                 yield snapshot

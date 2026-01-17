@@ -68,6 +68,42 @@ class TestBTC15MinMarketScanner(unittest.TestCase):
             self.assertEqual(len(market.tokens), 2)
             self.assertEqual(market.tokens[0].name, "UP")
 
+    @patch('polymarket_qe.scanner.requests.get')
+    def test_find_last_market_closed(self, mock_get):
+        # Setup mock closed events
+        mock_events = [
+            {
+                "title": "Bitcoin Up or Down - Closed Recent",
+                "series": [{"slug": "btc-up-or-down-15m"}],
+                "markets": [{
+                    "id": "closed_1",
+                    "question": "Will BTC be up?",
+                    "endDate": "2026-01-17T09:00:00Z",
+                    "clobTokenIds": "[\"1\", \"2\"]",
+                    "closed": True
+                }]
+            },
+            {
+                "title": "Bitcoin Up or Down - Closed Older",
+                "series": [{"slug": "btc-up-or-down-15m"}],
+                "markets": [{
+                    "id": "closed_2",
+                    "question": "Will BTC be up?",
+                    "endDate": "2026-01-17T08:00:00Z",
+                    "clobTokenIds": "[\"3\", \"4\"]",
+                    "closed": True
+                }]
+            }
+        ]
+        mock_get.return_value.json.return_value = mock_events
+        mock_get.return_value.raise_for_status = MagicMock()
+
+        market = self.scanner.find_last_market(closed=True)
+        
+        self.assertIsNotNone(market)
+        self.assertEqual(market.market_id, "closed_1") # Most recent endDate
+        self.assertEqual(market.tokens[0].token_id, "1")
+
     def test_parse_time(self):
         ts = "2026-01-17T10:00:00Z"
         dt = self.scanner._parse_time(ts)
